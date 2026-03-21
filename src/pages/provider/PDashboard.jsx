@@ -4,6 +4,8 @@ import { useState } from "react";
 import logo2 from "../../assets/axora_logo2.png";
 
 export default function ProviderDashboard() {
+  const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+
   const [formData, setFormData] = useState({
     InscClaimAmtReimbursed: "",
     DeductibleAmtPaid: "",
@@ -25,7 +27,7 @@ export default function ProviderDashboard() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.post("http://127.0.0.1:8000/predict", {
+      const res = await axios.post(`${API_BASE}/predict`, {
         ...formData,
         InscClaimAmtReimbursed: parseFloat(formData.InscClaimAmtReimbursed),
         DeductibleAmtPaid: parseFloat(formData.DeductibleAmtPaid),

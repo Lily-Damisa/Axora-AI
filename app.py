@@ -1,12 +1,33 @@
-from fastapi import FastAPI
-import pickle
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import joblib
 import pandas as pd
-import uvicorn
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+import os
 
 
-app = FastAPI()
+def load_model(model_path: Optional[Path] = None):
+    if model_path is None:
+        model_path = Path(__file__).resolve().parent / "model.pkl"
 
+    if not model_path.exists():
+        raise FileNotFoundError(f"Model file not found at {model_path}")
+
+    model_bundle = joblib.load(model_path)
+    if isinstance(model_bundle, dict) and "pipeline" in model_bundle:
+        model_obj = model_bundle["pipeline"]
+        features_list = model_bundle.get("features")
+    else:
+        model_obj = model_bundle
+        features_list = getattr(model_obj, "features", None)
+
+    return model_obj, features_list
+
+
+app = FastAPI(title="Axora Fraud Detection API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -16,40 +37,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+model, model_features = load_model()
+
 
 @app.get("/")
 def home():
     return {"message": "Fraud Detection API is running 🚀"}
 
+
 @app.post("/predict")
-def predict_claim(claim_amount: float, provider_type: str, claim_type: str):
-    print({
-        "claim_amount": claim_amount,
-        "provider_type": provider_type,
-        "claim_type": claim_type
-    })
-    # Convert input into dataframe (must match training columns)
-    data = pd.DataFrame([{
-        "claim_amount": claim_amount,
-        "provider_type": provider_type,
-        "claim_type": claim_type
-    }])
+def predict(payload: Dict[str, Any]):
+    if payload is None or not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="JSON payload required")
 
-    # One-hot encode like training
-    data = pd.get_dummies(data)
-    
-    # Align with training columns
-    all_cols = ['claim_amount', 'provider_type_Hospital', 'provider_type_Pharmacy', 'claim_type_Surgery']
-    for col in all_cols:
-        if col not in data.columns:
-            data[col] = 0
-    data = data[all_cols]
+    df = pd.DataFrame([payload])
 
-    # Make prediction
-    prediction = model.predict(data)[0]
-    result = "Fraudulent" if prediction == 1 else "Legit"
+    if model_features:
+        missing_cols = [f for f in model_features if f not in df.columns]
+        for mc in missing_cols:
+            df[mc] = 0
+        df = df[model_features]
 
-    return {"prediction": result}
+    try:
+        pred_val = model.predict(df)[0]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Prediction failed: {exc}")
+
+    probability = None
+    if hasattr(model, "predict_proba"):
+        try:
+            probability = float(model.predict_proba(df)[0, 1])
+        except Exception:
+            probability = None
+
+    return {
+        "fraud": bool(pred_val),
+        "fraud_probability": probability,
+    }
+
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=True)
+
