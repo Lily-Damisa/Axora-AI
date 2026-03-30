@@ -37,8 +37,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-model, model_features = load_model()
-
+try:
+    model, model_features = load_model()
+except Exception as e:
+    print(f"Model loading failed: {e}")
+    model, model_features = None, None
 
 @app.get("/")
 def home():
@@ -50,6 +53,7 @@ def predict(payload: Dict[str, Any]):
     if payload is None or not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="JSON payload required")
 
+    
     df = pd.DataFrame([payload])
 
     if model_features:

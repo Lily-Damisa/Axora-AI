@@ -18,7 +18,6 @@ if isinstance(model_bundle, dict) and "pipeline" in model_bundle:
 else:
     # backwards compatible: if a plain pipeline was saved
     model = model_bundle
-    # try to infer feature names from pipeline if stored, else require client to send features in order
     features = getattr(model_bundle, "features", None)
 
 from fastapi.middleware.cors import CORSMiddleware
